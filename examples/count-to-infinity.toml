@@ -1,0 +1,18 @@
+# The classic trouble with distance vectors. C goes off, and A and B each believe that the other still knows a way,
+# because neither says where its own news came from. They count up to 16 before they give up. Whether it happens at all
+# depends on who speaks first after the cut, so the seed matters: try another one.
+# Change horizon to "poison" and it's over in a second.
+title = "Counting to infinity"
+until = 400
+seed = 6
+watch = [["A", "C"]]
+links = [{ between = ["A", "B"] }, { between = ["B", "C"] }]
+
+[[events]]
+at = 100
+do = "cut"
+what = "B-C"
+
+[distance-vector]
+horizon = "none"
+triggered = false

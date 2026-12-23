@@ -1,0 +1,33 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "routesim"
+version = "1.0.0"
+description = "Simulates how routers find their way: link-state (like OSPF) and distance-vector (like RIP) routing"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+dependencies = []
+
+[project.scripts]
+routesim = "routesim.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=9", "ruff>=0.14", "mypy>=1.19"]
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+ignore = ["E501", "RUF001", "RUF002", "RUF003"]
+
+[tool.mypy]
+strict = true
+packages = ["routesim"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

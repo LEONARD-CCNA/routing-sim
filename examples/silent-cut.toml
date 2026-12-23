@@ -1,0 +1,12 @@
+# A link that breaks behind a switch: both routers still see light on their port, so they only find out by not hearing
+# from each other. That's why the timers matter. Try a hello of 1 and a dead of 4.
+title = "A cut that nobody sees"
+until = 400
+watch = [["A", "C"]]
+links = [{ between = ["A", "B"] }, { between = ["B", "C"] }, { between = ["A", "D"] }, { between = ["D", "E"] }, { between = ["E", "C"] }]
+
+[[events]]
+at = 100
+do = "cut"
+what = "B-C"
+silent = true
