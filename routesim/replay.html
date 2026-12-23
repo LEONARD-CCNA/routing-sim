@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>routesim</title>
+<link rel="icon" href="data:,">
+<style>
+:root { color-scheme: light dark; --page: #f7f8fa; --card: #fff; --ink: #191c22; --quiet: #5f6570; --line: #dfe2e8; --cable: #a7adb8; --one: #257de0; --two: #f47230; --bad: #c03334; --main: #1b64be; }
+@media (prefers-color-scheme: dark) { :root { --page: #0f1114; --card: #191c21; --ink: #eceef2; --quiet: #9ca3af; --line: #2c3037; --cable: #596070; --one: #338ced; --two: #e76624; --bad: #ec6a6a; --main: #2370cd; } }
+* { box-sizing: border-box; } body { margin: 0 auto; max-width: 68rem; padding: 1rem; font: 15px/1.5 system-ui, sans-serif; background: var(--page); color: var(--ink); }
+h1 { font-size: 1.25rem; margin: 0 0 .8rem; } .bar { display: flex; flex-wrap: wrap; gap: .5rem .8rem; align-items: center; margin: .7rem 0; } .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+button, select { font: inherit; color: inherit; background: var(--card); border: 1px solid var(--cable); border-radius: 8px; padding: .3rem .8rem; cursor: pointer; } #play { background: var(--main); border-color: var(--main); color: #fff; min-width: 5rem; } button[aria-pressed=true] { border-color: var(--main); box-shadow: inset 0 0 0 1px var(--main); }
+:focus-visible { outline: 3px solid var(--one); outline-offset: 1px; } input[type=range] { flex: 1 1 14rem; } #clock { font-variant-numeric: tabular-nums; min-width: 6rem; text-align: right; }
+svg { display: block; width: 100%; height: auto; } svg text { fill: var(--ink); font-size: 14px; text-anchor: middle; } .cost { fill: var(--quiet); font-size: 12px; paint-order: stroke; stroke: var(--card); stroke-width: 4px; }
+.cable { stroke: var(--cable); stroke-width: 2; } .cable.down { stroke: var(--bad); stroke-dasharray: 3 7; } .router { fill: var(--card); stroke: var(--ink); stroke-width: 2; } .router.fresh { fill: #f2c14e; } .router.off { stroke: var(--bad); stroke-dasharray: 4 4; } .dot { fill: var(--ink); }
+.way { fill: none; stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; opacity: .6; } .way.w0 { stroke: var(--one); } .way.w1 { stroke: var(--two); } .way.lost { stroke-dasharray: 2 11; }
+ul { list-style: none; margin: 0; padding: .6rem 1rem; } li { padding: .15rem 0; } li i { display: inline-block; width: 1.4rem; height: .4rem; border-radius: 3px; margin-right: .5rem; vertical-align: middle; } .bad { color: var(--bad); font-weight: 600; } .quiet { color: var(--quiet); font-size: .9rem; }
+</style>
+</head>
+<body>
+<h1 id="title"></h1>
+<div class="bar" id="protocols"></div>
+<div class="card"><svg id="net" viewBox="0 0 1000 520" role="img" aria-label="The network"></svg></div>
+<div class="bar"><button id="play">Play</button><input id="at" type="range" min="0" step="any" aria-label="Time"><span id="clock"></span>
+<label>Speed <select id="speed"><option value="0.02">1/50</option><option value="0.1">1/10</option><option value="0.5">1/2</option><option value="1" selected>1</option><option value="10">10</option><option value="50">50</option></select></label></div>
+<div class="bar" id="events"></div>
+<ul class="card" id="ways"></ul>
+<p class="quiet">Dots are messages between routers. A router turns yellow for a moment when its table changes. The thick lines are the ways that test packets take, dashed when they don't arrive.</p>
+<script>
+const D = /*data*/null;
+const $ = id => document.getElementById(id), W = 1000, H = 520;
+const svg = (tag, a = {}, ...c) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(a)) e.setAttribute(k, v); e.append(...c); return e; };
+const el = (tag, p = {}, ...c) => { const e = Object.assign(document.createElement(tag), p); e.append(...c); return e; };
+const spot = Object.fromEntries(Object.entries(D.routers).map(([n, [x, y]]) => [n, [60 + x * (W - 120), 30 + y * (H - 75)]]));
+$('title').textContent = document.title = D.title;
+$('at').max = D.until;
+let story = D.stories.at(-1), now = 0, playing = false, last = 0;
+
+const cables = D.links.map(([a, b]) => svg('line', { x1: spot[a][0], y1: spot[a][1], x2: spot[b][0], y2: spot[b][1] }));
+const costs = D.links.map(([a, b, c]) => svg('text', { class: 'cost', x: spot[a][0] * .55 + spot[b][0] * .45, y: spot[a][1] * .55 + spot[b][1] * .45 + 4 }, String(c)));
+const ways = D.stories[0].ways.map((_, i) => svg('polyline', { class: `way w${i % 2}` }));
+const circles = Object.fromEntries(Object.entries(spot).map(([n, [x, y]]) => [n, svg('circle', { cx: x, cy: y, r: 11 })]));
+const dots = svg('g');
+$('net').append(...cables, ...costs, ...ways, dots, ...Object.values(circles), ...Object.entries(spot).map(([n, [x, y]]) => svg('text', { x, y: y + 29 }, n)));
+
+/** The first place in a sorted list whose time is after t. */
+const after = (list, t) => { let a = 0, b = list.length; while (a < b) { const m = (a + b) >> 1; if (list[m][0] > t) b = m; else a = m + 1; } return a; };
+
+function draw() {
+  const speed = Number($('speed').value);
+  const cut = new Set(), off = new Set();
+  for (const [at, what, name] of D.events) {
+    if (at > now) break;
+    if (what === 'cut') cut.add(name); else if (what === 'mend') cut.delete(name); else if (what === 'stop') off.add(name); else off.delete(name);
+  }
+  D.links.forEach(([a, b], i) => cables[i].setAttribute('class', cut.has(`${a}-${b}`) || cut.has(`${b}-${a}`) || off.has(a) || off.has(b) ? 'cable down' : 'cable'));
+  const glow = .5 * speed, fresh = new Set();
+  for (let i = after(story.changes, now) - 1; i >= 0 && story.changes[i][0] > now - glow; i--) fresh.add(story.changes[i][1]);
+  for (const [n, c] of Object.entries(circles)) c.setAttribute('class', `router ${off.has(n) ? 'off' : fresh.has(n) ? 'fresh' : ''}`);
+
+  // On its real way of a few milliseconds a message couldn't be seen, so it's shown for a third of a second at least.
+  const shown = [], long = .35 * speed;
+  for (let i = after(story.messages, now) - 1; i >= 0 && story.messages[i][0] > now - Math.max(long, .1) && shown.length < 300; i--) {
+    const [at, link, back] = story.messages[i], [a, b, , delay] = D.links[link];
+    const t = (now - at) / Math.max(delay, long);
+    if (t > 1) continue;
+    const [p, q] = back ? [spot[b], spot[a]] : [spot[a], spot[b]];
+    shown.push(svg('circle', { class: 'dot', r: 4, cx: p[0] + (q[0] - p[0]) * t, cy: p[1] + (q[1] - p[1]) * t }));
+  }
+  dots.replaceChildren(...shown);
+
+  $('ways').replaceChildren(...story.ways.map(({ pair, spans }, i) => {
+    const span = spans[after(spans, now) - 1];
+    ways[i].setAttribute('points', span ? span[1].map(n => spot[n].map(v => v + i * 5).join()).join(' ') : '');
+    ways[i].setAttribute('class', `way w${i % 2} ${span && span[2] !== 'arrived' ? 'lost' : ''}`);
+    const mark = el('i'); mark.style.background = `var(--${i % 2 ? 'two' : 'one'})`;
+    const good = span?.[2] === 'arrived';
+    return el('li', {}, mark, `${pair[0]} to ${pair[1]}: `, span ? el('span', { className: good ? '' : 'bad' }, good ? `by ${span[1].join(', ')}` : { 'no route': `${span[1].at(-1)} knows no way`, lost: `lost after ${span[1].at(-1)}`, loop: 'going round in circles' }[span[2]]) : 'nothing sent yet');
+  }));
+  $('clock').textContent = `${now.toFixed(speed < 1 ? 3 : 1)} s`;
+  $('at').value = now;
+}
+function step(t) {
+  if (!playing) return;
+  now = Math.min(D.until, now + Math.min(.1, (t - last) / 1000) * Number($('speed').value));
+  last = t;
+  if (now >= D.until) toggle();
+  draw();
+  requestAnimationFrame(step);
+}
+function toggle() { playing = !playing; $('play').textContent = playing ? 'Pause' : 'Play'; if (playing) { if (now >= D.until) now = 0; last = performance.now(); requestAnimationFrame(step); } }
+$('play').onclick = toggle;
+$('at').oninput = () => { now = Number($('at').value); draw(); };
+$('speed').onchange = draw;
+$('events').append(...[[0, '', '', 'start'], ...D.events].map(([at, , , text]) => el('button', { onclick: () => { now = Math.max(0, at - .3 * Number($('speed').value)); if (!playing) toggle(); draw(); } }, `${at} s: ${text}`)));
+if (D.stories.length > 1) $('protocols').append(...D.stories.map(s => { const b = el('button', { onclick: () => { story = s; for (const x of $('protocols').children) x.setAttribute('aria-pressed', String(x === b)); draw(); } }, s.protocol); b.setAttribute('aria-pressed', String(s === story)); return b; }));
+draw();
+</script>
+</body>
+</html>
